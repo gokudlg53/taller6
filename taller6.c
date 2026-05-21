@@ -134,7 +134,7 @@ int main() {
 
         for (int j = 0; j < n_v1; j++) {
             ventana1[j].valor_efectivo = calcular_valor_efectivo(ventana1[j].valor_original, ventana1[j].volumen, containers[i].volumen_max);
-            ventana1[j].uso_relativo = calcular_uso_relativo(ventana1[j].weight, ventana1[j].volumen, containers[i].peso_max, containers[i].volumen_max);
+            ventana1[j].uso_relativo = calcular_uso_relativo(ventana1[j].peso, ventana1[j].volumen, containers[i].peso_max, containers[i].volumen_max);
             ventana1[j].ratio_prioridad = ventana1[j].valor_efectivo / ventana1[j].uso_relativo;
         }
 
@@ -148,22 +148,4 @@ int main() {
             #pragma omp single
             {
                 printf("Thread %d explora subarbol inicial\n", omp_get_thread_num());
-                branch_and_bound(0, 0, 0, 0, ventana1, n_v1, containers[i]);
-            }
-        }
-
-        printf("Mejor valor efectivo: %.2f\n", mejor_valor);
-        printf("Peso usado: %g / %g kg\n", mejor_peso_usado, containers[i].peso_max);
-        printf("Volumen usado: %g / %g m3\n", mejor_vol_usado, containers[i].volumen_max);
-        printf("Paquetes seleccionados: ");
-        for (int j = 0; j < n_v1; j++) {
-            if (mejor_seleccion[j]) {
-                printf("%s ", ventana1[j].id);
-            }
-        }
-        printf("\n");
-    }
-
-    return 0;
-}
-EOF
+                branch_
