@@ -115,17 +115,7 @@ float calcularCotaSuperior(Paquete lista[], int n, int index,
     return cota;
 }
 
-void branchAndBound(
-    Paquete lista[],
-    int n,
-    int index,
-    int pesoActual,
-    int volumenActual,
-    float valorActual,
-    int seleccionados[],
-    int cantidadSeleccionados,
-    Container c,
-    Solucion *mejorSolucion
+void branchAndBound( Paquete lista[], int n, int index, int pesoActual, int volumenActual, float valorActual, int seleccionados[], int cantidadSeleccionados, Container c, Solucion *mejorSolucion
 ) {
 
     if (pesoActual > c.capacidadPeso ||
@@ -153,46 +143,12 @@ void branchAndBound(
     if (index >= n)
         return;
 
-    float cota = calcularCotaSuperior(
-        lista,
-        n,
-        index,
-        pesoActual,
-        volumenActual,
-        valorActual,
-        c
-    );
-
+    float cota = calcularCotaSuperior( lista, n, index, pesoActual, volumenActual, valorActual, c);
     if (cota <= mejorSolucion->valorTotal)
         return;
-
     seleccionados[cantidadSeleccionados] = index;
-
-    branchAndBound(
-        lista,
-        n,
-        index + 1,
-        pesoActual + lista[index].peso,
-        volumenActual + lista[index].volumen,
-        valorActual + lista[index].valorEfectivo,
-        seleccionados,
-        cantidadSeleccionados + 1,
-        c,
-        mejorSolucion
-    );
-
-    branchAndBound(
-        lista,
-        n,
-        index + 1,
-        pesoActual,
-        volumenActual,
-        valorActual,
-        seleccionados,
-        cantidadSeleccionados,
-        c,
-        mejorSolucion
-    );
+    branchAndBound(lista, n, index + 1, pesoActual + lista[index].peso, volumenActual + lista[index].volumen, valorActual + lista[index].valorEfectivo, seleccionados, cantidadSeleccionados + 1, c, mejorSolucion );
+    branchAndBound(lista, n, index + 1, pesoActual, volumenActual, valorActual, seleccionados, cantidadSeleccionados, c, mejorSolucion );
 }
 
 void ejecutarParalelo(Paquete lista[], int n, Container c) {
@@ -217,17 +173,7 @@ void ejecutarParalelo(Paquete lista[], int n, Container c) {
 
         int seleccionados[MAX_SELECTED];
 
-        branchAndBound(
-            lista,
-            n,
-            i,
-            0,
-            0,
-            0,
-            seleccionados,
-            0,
-            c,
-            &mejorSolucion
+        branchAndBound(lista, n, i, 0, 0, 0, seleccionados, 0, c, &mejorSolucion
         );
     }
 
