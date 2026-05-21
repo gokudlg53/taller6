@@ -1,151 +1,313 @@
-cat <<EOF > taller6.c
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <omp.h>
 
-// Estructuras de datos
+#define MAX_PACKAGES 20
+#define MAX_SELECTED 20
+
 typedef struct {
     char id[10];
-    char tiempo_llegada[10];
-    float peso;
-    float volumen;
-    float valor_original;
-    float valor_efectivo;
-    float uso_relativo;
-    float ratio_prioridad;
+    char tiempo[10];
+    int peso;
+    int volumen;
+    float valorOriginal;
+    float valorEfectivo;
+    float usoRelativo;
+    float ratioPrioridad;
 } Paquete;
 
 typedef struct {
-    char id[10];
-    float volumen_max;
-    float peso_max;
+    char nombre[10];
+    int capacidadVolumen;
+    int capacidadPeso;
 } Container;
 
-// Función para calcular uso relativo
-float calcular_uso_relativo(float peso, float vol, float cap_peso, float cap_vol) {
-    return (peso / cap_peso) + (vol / cap_vol);
+typedef struct {
+    int seleccionados[MAX_SELECTED];
+    int cantidad;
+    int pesoTotal;
+    int volumenTotal;
+    float valorTotal;
+} Solucion;
+
+Paquete paquetes[] = {
+    {"P1","08:00",120,8,80},
+    {"P2","08:10",300,20,120},
+    {"P3","08:20",250,12,150},
+    {"P4","08:30",100,5,60},
+    {"P5","08:40",180,15,100},
+    {"P6","09:00",400,25,170},
+    {"P7","09:15",90,3,55},
+    {"P8","09:30",220,10,130},
+    {"P9","09:45",150,7,90},
+    {"P10","10:00",350,18,160}
+};
+
+Container containers[] = {
+    {"C1",30,600},
+    {"C2",45,850},
+    {"C3",60,1000}
+};
+
+int totalPaquetes = 10;
+int totalContainers = 3;
+
+float calcularValorEfectivo(Paquete *p, Container c) {
+    float usoVolumen = (float)p->volumen / c.capacidadVolumen;
+
+    if (usoVolumen < 0.10)
+        return p->valorOriginal;
+    else if (usoVolumen <= 0.20)
+        return p->valorOriginal * 0.95;
+    else
+        return p->valorOriginal * 0.90;
 }
 
-// Función para aplicar penalización por volumen
-float calcular_valor_efectivo(float valor_orig, float vol_paquete, float vol_container) {
-    float uso_vol = vol_paquete / vol_container;
-    if (uso_vol < 0.10) return valor_orig;
-    if (uso_vol <= 0.20) return valor_orig * 0.95;
-    return valor_orig * 0.90;
+float calcularUsoRelativo(Paquete *p, Container c) {
+    return ((float)p->peso / c.capacidadPeso) +
+           ((float)p->volumen / c.capacidadVolumen);
 }
 
-// Variables globales compartidas para la sincronización de la mejor solución
-float mejor_valor = 0.0;
-float mejor_peso_usado = 0.0;
-float mejor_vol_usado = 0.0;
-int mejor_seleccion[10] = {0};
-int seleccion_actual[10] = {0};
+float calcularRatio(Paquete *p) {
+    return p->valorEfectivo / p->usoRelativo;
+}
 
-// Algoritmo Branch & Bound con poda y paralelismo
-void branch_and_bound(int nivel, float peso_actual, float vol_actual, float valor_actual, 
-                      Paquete* paquetes, int n, Container c) {
-    
-    // Cota superior / Poda por exceso de capacidad
-    if (peso_actual > c.peso_max || vol_actual > c.volumen_max) return;
-
-    // Sección crítica para resguardar la actualización global
-    #pragma omp critical 
-    {
-        if (valor_actual > mejor_valor) {
-            mejor_valor = valor_actual;
-            mejor_peso_usado = peso_actual;
-            mejor_vol_usado = vol_actual;
-            for (int i = 0; i < n; i++) {
-                mejor_seleccion[i] = seleccion_actual[i];
-            }
-        }
-    }
-
-    if (nivel >= n) return;
-
-    // Exploración paralela de subárboles con OpenMP
-    #pragma omp task shared(mejor_valor, seleccion_actual)
-    {
-        seleccion_actual[nivel] = 1; 
-        branch_and_bound(nivel + 1, 
-                         peso_actual + paquetes[nivel].peso, 
-                         vol_actual + paquetes[nivel].volumen, 
-                         valor_actual + paquetes[nivel].valor_efectivo, 
-                         paquetes, n, c);
-    }
-    
-    #pragma omp task shared(mejor_valor, seleccion_actual)
-    {
-        seleccion_actual[nivel] = 0; 
-        branch_and_bound(nivel + 1, peso_actual, vol_actual, valor_actual, paquetes, n, c);
+void prepararPaquetes(Paquete lista[], int n, Container c) {
+    for (int i = 0; i < n; i++) {
+        lista[i].valorEfectivo = calcularValorEfectivo(&lista[i], c);
+        lista[i].usoRelativo = calcularUsoRelativo(&lista[i], c);
+        lista[i].ratioPrioridad = calcularRatio(&lista[i]);
     }
 }
 
-// Función auxiliar para ordenar los paquetes por ratio de prioridad
-void ordenar_paquetes(Paquete* paquetes, int n) {
+void ordenarPorRatio(Paquete lista[], int n) {
     for (int i = 0; i < n - 1; i++) {
-        for (int j = 0; j < n - i - 1; j++) {
-            if (paquetes[j].ratio_prioridad < paquetes[j + 1].ratio_prioridad) {
-                Paquete temp = paquetes[j];
-                paquetes[j] = paquetes[j + 1];
-                paquetes[j + 1] = temp;
+        for (int j = i + 1; j < n; j++) {
+            if (lista[j].ratioPrioridad > lista[i].ratioPrioridad) {
+                Paquete temp = lista[i];
+                lista[i] = lista[j];
+                lista[j] = temp;
             }
         }
+    }
+}
+
+float calcularCotaSuperior(Paquete lista[], int n, int index,
+                           int pesoActual, int volumenActual,
+                           float valorActual, Container c) {
+
+    float cota = valorActual;
+    int pesoDisponible = c.capacidadPeso - pesoActual;
+    int volumenDisponible = c.capacidadVolumen - volumenActual;
+
+    for (int i = index; i < n; i++) {
+
+        if (lista[i].peso <= pesoDisponible &&
+            lista[i].volumen <= volumenDisponible) {
+
+            pesoDisponible -= lista[i].peso;
+            volumenDisponible -= lista[i].volumen;
+            cota += lista[i].valorEfectivo;
+        }
+    }
+
+    return cota;
+}
+
+void branchAndBound(
+    Paquete lista[],
+    int n,
+    int index,
+    int pesoActual,
+    int volumenActual,
+    float valorActual,
+    int seleccionados[],
+    int cantidadSeleccionados,
+    Container c,
+    Solucion *mejorSolucion
+) {
+
+    if (pesoActual > c.capacidadPeso ||
+        volumenActual > c.capacidadVolumen)
+        return;
+
+    if (valorActual > mejorSolucion->valorTotal) {
+
+        #pragma omp critical
+        {
+            if (valorActual > mejorSolucion->valorTotal) {
+
+                mejorSolucion->valorTotal = valorActual;
+                mejorSolucion->pesoTotal = pesoActual;
+                mejorSolucion->volumenTotal = volumenActual;
+                mejorSolucion->cantidad = cantidadSeleccionados;
+
+                for (int i = 0; i < cantidadSeleccionados; i++) {
+                    mejorSolucion->seleccionados[i] = seleccionados[i];
+                }
+            }
+        }
+    }
+
+    if (index >= n)
+        return;
+
+    float cota = calcularCotaSuperior(
+        lista,
+        n,
+        index,
+        pesoActual,
+        volumenActual,
+        valorActual,
+        c
+    );
+
+    if (cota <= mejorSolucion->valorTotal)
+        return;
+
+    seleccionados[cantidadSeleccionados] = index;
+
+    branchAndBound(
+        lista,
+        n,
+        index + 1,
+        pesoActual + lista[index].peso,
+        volumenActual + lista[index].volumen,
+        valorActual + lista[index].valorEfectivo,
+        seleccionados,
+        cantidadSeleccionados + 1,
+        c,
+        mejorSolucion
+    );
+
+    branchAndBound(
+        lista,
+        n,
+        index + 1,
+        pesoActual,
+        volumenActual,
+        valorActual,
+        seleccionados,
+        cantidadSeleccionados,
+        c,
+        mejorSolucion
+    );
+}
+
+void ejecutarParalelo(Paquete lista[], int n, Container c) {
+
+    Solucion mejorSolucion;
+    mejorSolucion.valorTotal = 0;
+    mejorSolucion.cantidad = 0;
+
+    printf("\n====================================\n");
+    printf("Container evaluado: %s (%d m3)\n",
+           c.nombre,
+           c.capacidadVolumen);
+
+    #pragma omp parallel for
+    for (int i = 0; i < n; i++) {
+
+        int threadID = omp_get_thread_num();
+
+        printf("Thread %d explora subarbol %d\n",
+               threadID,
+               i);
+
+        int seleccionados[MAX_SELECTED];
+
+        branchAndBound(
+            lista,
+            n,
+            i,
+            0,
+            0,
+            0,
+            seleccionados,
+            0,
+            c,
+            &mejorSolucion
+        );
+    }
+
+    printf("\n===== MEJOR SOLUCION =====\n");
+    printf("Mejor valor efectivo: %.2f\n",
+           mejorSolucion.valorTotal);
+
+    printf("Peso usado: %d / %d kg\n",
+           mejorSolucion.pesoTotal,
+           c.capacidadPeso);
+
+    printf("Volumen usado: %d / %d m3\n",
+           mejorSolucion.volumenTotal,
+           c.capacidadVolumen);
+
+    printf("Paquetes seleccionados: ");
+
+    for (int i = 0; i < mejorSolucion.cantidad; i++) {
+        int idx = mejorSolucion.seleccionados[i];
+        printf("%s ", lista[idx].id);
+    }
+
+    printf("\n");
+}
+
+int perteneceVentana(char *hora, int inicio, int fin) {
+
+    int hh, mm;
+    sscanf(hora, "%d:%d", &hh, &mm);
+
+    int minutos = hh * 60 + mm;
+
+    return (minutos >= inicio && minutos <= fin);
+}
+
+void procesarVentana(int inicio, int fin, char *nombreVentana) {
+
+    Paquete disponibles[MAX_PACKAGES];
+    int cantidad = 0;
+
+    for (int i = 0; i < totalPaquetes; i++) {
+
+        if (perteneceVentana(paquetes[i].tiempo, inicio, fin)) {
+            disponibles[cantidad++] = paquetes[i];
+        }
+    }
+
+    printf("\n====================================\n");
+    printf("Ventana temporal: %s\n", nombreVentana);
+    printf("Paquetes disponibles: %d\n", cantidad);
+
+    for (int c = 0; c < totalContainers; c++) {
+
+        Paquete copia[MAX_PACKAGES];
+
+        for (int i = 0; i < cantidad; i++) {
+            copia[i] = disponibles[i];
+        }
+
+        prepararPaquetes(copia, cantidad, containers[c]);
+        ordenarPorRatio(copia, cantidad);
+
+        ejecutarParalelo(copia, cantidad, containers[c]);
     }
 }
 
 int main() {
-    // Datos de entrada de la Tabla 1 del taller
-    Paquete todos_los_paquetes[10] = {
-        {"P1", "08:00", 120, 8, 80},
-        {"P2", "08:10", 300, 20, 120},
-        {"P3", "08:20", 250, 12, 150},
-        {"P4", "08:30", 100, 5, 60},
-        {"P5", "08:40", 180, 15, 100},
-        {"P6", "09:00", 400, 25, 170},
-        {"P7", "09:15", 90, 3, 55},
-        {"P8", "09:30", 220, 10, 130},
-        {"P9", "09:45", 150, 7, 90},
-        {"P10", "10:00", 350, 18, 160}
-    };
 
-    // Containers disponibles de la Tabla 2
-    Container containers[3] = {
-        {"C1", 30, 600},
-        {"C2", 45, 850},
-        {"C3", 60, 1000}
-    };
+    omp_set_num_threads(4);
 
-    printf("=== PLANIFICACIÓN DE CARGA DE CONTENEDORES ===\n\n");
+    printf("====================================\n");
+    printf("PLANIFICACION DE CONTAINERS\n");
+    printf("Branch & Bound + OpenMP\n");
+    printf("====================================\n");
 
-    // Ventana temporal 1: 08:00 - 08:59 (Paquetes P1 a P5)
-    printf("Ventana temporal: 08:00 - 08:59\n");
-    int n_v1 = 5;
-    Paquete ventana1[5];
-    memcpy(ventana1, &todos_los_paquetes[0], sizeof(Paquete) * n_v1);
+    processar:
 
-    for (int i = 0; i < 3; i++) {
-        mejor_valor = 0.0;
-        mejor_peso_usado = 0.0;
-        mejor_vol_usado = 0.0;
-        memset(mejor_seleccion, 0, sizeof(mejor_seleccion));
-        memset(seleccion_actual, 0, sizeof(seleccion_actual));
+    procesarVentana(480, 539, "08:00 - 08:59");
+    procesarVentana(540, 599, "09:00 - 09:59");
+    procesarVentana(600, 659, "10:00 - 10:59");
 
-        for (int j = 0; j < n_v1; j++) {
-            ventana1[j].valor_efectivo = calcular_valor_efectivo(ventana1[j].valor_original, ventana1[j].volumen, containers[i].volumen_max);
-            ventana1[j].uso_relativo = calcular_uso_relativo(ventana1[j].peso, ventana1[j].volumen, containers[i].peso_max, containers[i].volumen_max);
-            ventana1[j].ratio_prioridad = ventana1[j].valor_efectivo / ventana1[j].uso_relativo;
-        }
-
-        ordenar_paquetes(ventana1, n_v1);
-
-        printf("----------------------------------------\n");
-        printf("Container evaluado: %s (%g m3)\n", containers[i].id, containers[i].volumen_max);
-
-        #pragma omp parallel
-        {
-            #pragma omp single
-            {
-                printf("Thread %d explora subarbol inicial\n", omp_get_thread_num());
-                branch_
+    return 0;
+}
